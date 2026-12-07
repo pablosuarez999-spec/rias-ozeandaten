@@ -183,12 +183,16 @@ def selbsttest():
         assert abs(q[1, 1, 2, 3] / 1000 - float(uo[3, 1, 2, 3])) < 0.0006
         raw = gzip.decompress(open(os.path.join(d, 'test', 'thetao_20261207.i16.gz'), 'rb').read())
         assert np.frombuffer(raw, '<i2')[0] == 1437
-    # Zugang fehlt: nichts schreiben, Rückgabe 0
-    alt = {k: os.environ.pop(k, None) for k in (ENV_NAME, ENV_PW)}
+    # Zugang fehlt: nichts schreiben, Rückgabe 0. Still nachgestellt: ohne Ausgabe, ohne Zusammenfassung und ohne
+    # Step-Output, sonst stünde im Protokoll des echten Laufs fälschlich "Zugang fehlt".
+    stumm = (ENV_NAME, ENV_PW, 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY')
+    alt = {k: os.environ.pop(k, None) for k in stumm}
     try:
-        with tempfile.TemporaryDirectory() as d:
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()) as buf:
             ziel = os.path.join(d, 'aus')
             assert lauf(ziel) == 0 and not os.path.exists(ziel)
+        assert 'Zugang fehlt' in buf.getvalue()
     finally:
         for k, v in alt.items():
             if v is not None:
