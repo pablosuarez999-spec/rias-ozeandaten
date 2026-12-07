@@ -8,11 +8,13 @@ Hier liegen nur das Abrufskript und die daraus erzeugten Dateien, keine App-Date
 Generated using E.U. Copernicus Marine Service Information.
 Es gelten die Lizenzbedingungen des Copernicus Marine Service (https://marine.copernicus.eu/user-corner/service-commitments-and-licence).
 Die Daten sind unverändert bis auf den räumlichen und zeitlichen Ausschnitt und die Speicherung als ganze Zahlen.
+Das Produkt `hfradar` stammt aus dem HF-Radarnetz Galicien von Puertos del Estado (öffentlicher THREDDS-Server opendap.puertos.es), Quelle: Puertos del Estado. Es misst nur auf dem Schelf; die Rías innen deckt es nicht ab.
 
 | Produkt | Copernicus-Produkt | Inhalt |
 |---|---|---|
 | `ibi3d` | IBI_ANALYSISFORECAST_PHY_005_001 (`cmems_mod_ibi_phy_anfc_0.027deg-3D_PT1H-m`) | Strömung uo/vo, Temperatur thetao, Salz so; stündlich, 0 bis 120 m, 6 h zurück bis 120 h voraus |
 | `chl_cmems_olci300` | OCEANCOLOUR_ATL_BGC_L3_NRT_009_111 (`cmems_obs-oc_atl_bgc-plankton_nrt_l3-olci-300m_P1D`) | Chlorophyll-a und Unsicherheit, täglich, letzte 31 Tage |
+| `hfradar` | Puertos del Estado, HF-Radar Galicien (`radar_local_galicia`, OPeNDAP) | Gemessene Oberflächenströmung u, v (oberste 1 bis 2 m), stündlich, 6 km, letzte 72 Stunden |
 
 Ausschnitt für alle Produkte: 41,85 bis 42,65 N, 9,35 bis 8,55 W.
 

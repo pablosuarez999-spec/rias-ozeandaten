@@ -126,6 +126,67 @@ def hole_copernicus(p):
     return lon, lat, tiefe, zeiten, felder
 
 
+def _dods_ascii(text, name):
+    """Werte einer Gitter-Variable aus einer OPeNDAP-ASCII-Antwort: {zeile: [werte]} aus Zeilen '[0][i], a, b, ...'."""
+    import re
+    teil = text.split(name + '.' + name + '[', 1)[1].split('\n\n', 1)[0]
+    return {int(m.group(1)): [float(x) for x in m.group(2).split(',')]
+            for m in re.finditer(r'^\[0\]\[(\d+)\], (.*)$', teil, re.M)}
+
+
+def _achse(text, name):
+    """Eindimensionale Achse aus einer OPeNDAP-ASCII-Antwort (Zeile 'name[n]', darunter die Werte)."""
+    teil = text.split('\n' + name + '[', 1)[1].split('\n', 2)[1]
+    return np.array([float(x) for x in teil.split(',')])
+
+
+def hole_pde_hfr(p, laden=None):
+    """HF-Radar Galicien (Puertos del Estado, CODAR 5 MHz, 6 km, stündlich): je Stunde eine Datei auf THREDDS,
+    davon per OPeNDAP nur der Kasten. Fehlende Stunden werden ausgelassen. laden(url) -> Text (für den Selbsttest)."""
+    import urllib.request
+    if laden is None:
+        def laden(url):
+            with urllib.request.urlopen(url, timeout=40) as r:
+                return r.read().decode('utf-8', 'replace')
+    basis = p['url']
+    jetzt = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0, tzinfo=None)
+    k = p['kasten']
+    iy = ix = None
+    zeiten, us, vs = [], [], []
+    import time
+    ende = time.monotonic() + p.get('max_sek', 480)  # hängt der Server, nicht den ganzen Lauf aufhalten
+    for h in range(p.get('stunden_zurueck', 72), -1, -1):
+        if time.monotonic() > ende:
+            break
+        z = jetzt - dt.timedelta(hours=h)
+        url0 = f"{basis}/{z:%Y}/{z:%m}/CODAR_GALI_{z:%Y_%m_%d_%H}00.nc"
+        try:
+            if iy is None:
+                t = laden(url0 + '.ascii?lat,lon')
+                la, lo = _achse(t, 'lat'), _achse(t, 'lon')
+                sy = np.where((la >= k['lat_min'] - 0.06) & (la <= k['lat_max'] + 0.06))[0]
+                sx = np.where((lo >= k['lon_min'] - 0.08) & (lo <= k['lon_max'] + 0.08))[0]
+                iy, ix = (int(sy[0]), int(sy[-1])), (int(sx[0]), int(sx[-1]))
+                lat, lon = la[iy[0]:iy[1] + 1], lo[ix[0]:ix[1] + 1]
+            sel = f"[0][{iy[0]}:{iy[1]}][{ix[0]}:{ix[1]}]"
+            t = laden(url0 + '.ascii?u' + sel.replace('[', '%5B').replace(']', '%5D') + ',v' + sel.replace('[', '%5B').replace(']', '%5D'))
+        except Exception:
+            continue  # Stunde fehlt (Datei noch nicht da oder Server kurz weg)
+        a, b = _dods_ascii(t, 'u'), _dods_ascii(t, 'v')
+        ny, nx = len(lat), len(lon)
+        if len(a) != ny or len(b) != ny:
+            continue
+        u = np.array([a[i] for i in range(ny)], dtype='float32')
+        v = np.array([b[i] for i in range(ny)], dtype='float32')
+        bad = (u < -100) | (v < -100) | (np.hypot(u, v) > p.get('max_ms', 2.0))
+        u[bad] = np.nan; v[bad] = np.nan
+        zeiten.append(z); us.append(u); vs.append(v)
+    if not zeiten:
+        raise RuntimeError('keine Stunde erreichbar')
+    felder = {'u': np.stack(us)[:, None], 'v': np.stack(vs)[:, None]}
+    return lon, lat, np.array([0.0]), zeiten, felder
+
+
 def lauf(ziel, nur_zugang=False):
     with open(os.path.join(HIER, 'produkte.json'), encoding='utf-8') as f:
         prods = json.load(f)['produkte']
@@ -144,7 +205,7 @@ def lauf(ziel, nur_zugang=False):
     fehler = 0
     for name, p in prods.items():
         try:
-            lon, lat, tiefe, zeiten, felder = hole_copernicus(p)
+            lon, lat, tiefe, zeiten, felder = (hole_pde_hfr(p) if p['quelle'] == 'pde_hfr' else hole_copernicus(p))
             m = schreibe(ziel, name, p, lon, lat, tiefe, zeiten, felder)
             n = sum(len(v) for v in m['stunden'].values())
             index['produkte'][name] = {'ok': True, 'stand': m['stand'], 'stunden': n, 'tiefen': len(m['tiefen'])}
@@ -183,6 +244,18 @@ def selbsttest():
         assert abs(q[1, 1, 2, 3] / 1000 - float(uo[3, 1, 2, 3])) < 0.0006
         raw = gzip.decompress(open(os.path.join(d, 'test', 'thetao_20261207.i16.gz'), 'rb').read())
         assert np.frombuffer(raw, '<i2')[0] == 1437
+    # HF-Radar: OPeNDAP-Antwort zerlegen, fehlende Stunde auslassen, Ausreißer und Füllwerte als fehlend
+    def laden(url):
+        if '?lat,lon' in url:
+            return 'Dataset {\n} x;\n---\nlat[3]\n41.7, 42.0, 42.3\n\nlon[2]\n-9.1, -9.0\n\n'
+        if '_1200.nc' in url:
+            raise OSError('404')
+        return ('Dataset {\n} x;\n---\nu.u[1][3][2]\n[0][0], 0.1, -9999.0\n[0][1], 0.2, 3.5\n[0][2], 0.3, 0.0\n\n'
+                'v.v[1][3][2]\n[0][0], -0.1, -9999.0\n[0][1], 0.0, 0.0\n[0][2], 0.05, 0.0\n\n')
+    q = {'url': 'x', 'kasten': {'lon_min': -9.1, 'lon_max': -9.0, 'lat_min': 41.7, 'lat_max': 42.3}, 'stunden_zurueck': 23}
+    lon, lat, tf, zt, ff = hole_pde_hfr(q, laden)
+    assert len(zt) == 23 and ff['u'].shape == (23, 1, 3, 2), (len(zt), ff['u'].shape)
+    assert abs(ff['u'][0, 0, 1, 0] - 0.2) < 1e-6 and np.isnan(ff['u'][0, 0, 0, 1]) and np.isnan(ff['u'][0, 0, 1, 1])
     # Zugang fehlt: nichts schreiben, Rückgabe 0. Still nachgestellt: ohne Ausgabe, ohne Zusammenfassung und ohne
     # Step-Output, sonst stünde im Protokoll des echten Laufs fälschlich "Zugang fehlt".
     stumm = (ENV_NAME, ENV_PW, 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY')
