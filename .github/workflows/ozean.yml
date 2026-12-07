@@ -1,0 +1,55 @@
+# Ozeandaten für Rías Spotfinder: alle 6 Stunden Copernicus Marine abrufen, auf den Ausschnitt
+# Rías Baixas plus Schelf zuschneiden (scripts/abruf.py, Liste in scripts/produkte.json)
+# und auf den Zweig "daten" legen. Der Zweig hat immer genau einen Commit (Force-Push), main bleibt sauber.
+# Zugang: Repository-Secrets COPERNICUSMARINE_SERVICE_USERNAME und COPERNICUSMARINE_SERVICE_PASSWORD.
+# Fehlen sie, meldet der Lauf "Zugang fehlt" und tut sonst nichts.
+name: Ozeandaten
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ozeandaten
+  cancel-in-progress: false
+jobs:
+  abruf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
+      COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
+    steps:
+      - name: Skript laden
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Zugang prüfen
+        id: zugang
+        run: |
+          pip install --quiet numpy
+          python3 scripts/abruf.py --selbsttest
+          python3 scripts/abruf.py --nur-zugang
+      - name: Python-Pakete
+        if: steps.zugang.outputs.zugang == 'da'
+        run: pip install --quiet numpy copernicusmarine
+      - name: Abrufen und zuschneiden
+        id: abruf
+        if: steps.zugang.outputs.zugang == 'da'
+        run: python3 scripts/abruf.py "$RUNNER_TEMP/daten"
+      - name: Auf Zweig daten legen
+        if: steps.zugang.outputs.zugang == 'da' && steps.abruf.outputs.veroeffentlichen == 'ja'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd "$RUNNER_TEMP/daten"
+          cp "$GITHUB_WORKSPACE/README.md" README.md
+          git init -q -b daten
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Ozeandaten $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" daten
+          du -sh . | tee -a "$GITHUB_STEP_SUMMARY"

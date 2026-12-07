@@ -1,0 +1,31 @@
+{
+  "_hinweis": "Jeder Eintrag wird von scripts/abruf.py auf den gemeinsamen Ausschnitt zugeschnitten und vom Ablauf Ozeandaten auf den Zweig daten gelegt.",
+  "produkte": {
+    "ibi3d": {
+      "titel": "Copernicus IBI: Strömung, Temperatur, Salz in Schichten (stündlich, 0,027°)",
+      "quelle": "copernicus",
+      "dataset_id": "cmems_mod_ibi_phy_anfc_0.027deg-3D_PT1H-m",
+      "variablen": { "uo": 1000, "vo": 1000, "thetao": 100, "so": 100 },
+      "kasten": { "lon_min": -9.35, "lon_max": -8.55, "lat_min": 41.85, "lat_max": 42.65 },
+      "tiefe": { "min": 0, "max": 120 },
+      "stunden_zurueck": 6,
+      "stunden_voraus": 120,
+      "sensor": "Modell NEMO (IBI-MFC)",
+      "algorithmus": "Analyse und Vorhersage",
+      "attribution": "E.U. Copernicus Marine Service Information, IBI_ANALYSISFORECAST_PHY_005_001"
+    },
+    "chl_cmems_olci300": {
+      "titel": "Copernicus Chlorophyll-a, OLCI 300 m, täglich (L3, NRT)",
+      "quelle": "copernicus",
+      "dataset_id": "cmems_obs-oc_atl_bgc-plankton_nrt_l3-olci-300m_P1D",
+      "variablen": { "CHL": 1000, "CHL_uncertainty": 10 },
+      "log10": ["CHL"],
+      "kasten": { "lon_min": -9.35, "lon_max": -8.55, "lat_min": 41.85, "lat_max": 42.65 },
+      "stunden_zurueck": 744,
+      "stunden_voraus": 0,
+      "sensor": "Sentinel-3 OLCI",
+      "algorithmus": "CMEMS OC-CCI Atlantik (L3)",
+      "attribution": "E.U. Copernicus Marine Service Information, OCEANCOLOUR_ATL_BGC_L3_NRT_009_111"
+    }
+  }
+}
