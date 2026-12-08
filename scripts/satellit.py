@@ -36,6 +36,8 @@ STAC = 'https://planetarycomputer.microsoft.com/api/stac/v1'
 UA = {'User-Agent': 'rias-satellit/1.0 (GitHub Actions)'}
 BEHALTEN = 4  # so viele Aufnahmen je Produkt bleiben liegen
 JETZT = dt.datetime.now(dt.timezone.utc)
+# Stand der Auswertung je Produkt; ändert sich die Methode, werden vorhandene Aufnahmen neu gerechnet
+VERSION = {'kelp': 2, 'sar': 1, 'sst': 2, 'fahne': 1, 'bluete': 1}
 
 
 def melde(text):
@@ -463,7 +465,7 @@ def kelp_jahr(ziel):
     jahr = JETZT.year if JETZT.month >= 11 else JETZT.year - 1
     os.makedirs(os.path.join(ziel, 'kelp'), exist_ok=True)
     alt = lies_json(os.path.join(ziel, 'kelp', 'meta.json'), {})
-    if alt.get('jahr') == jahr and os.environ.get('SAT_KELP_NEU') != '1':
+    if alt.get('jahr') == jahr and alt.get('version') == VERSION['kelp'] and os.environ.get('SAT_KELP_NEU') != '1':
         melde(f'kelp: Karte {jahr} liegt schon vor')
         return alt
     von = dt.datetime(jahr, 6, 1, tzinfo=dt.timezone.utc)
@@ -491,6 +493,7 @@ def kelp_jahr(ziel):
     n_wasser_h = np.zeros(shp, 'int16'); n_gueltig_h = np.zeros(shp, 'int16')
     n_hell = np.zeros(shp, 'int16'); n_alle = np.zeros(shp, 'int16')
     n_veg = np.zeros(shp, 'int16'); n_niedrig = np.zeros(shp, 'int16')
+    n_wasser = np.zeros(shp, 'int16'); n_batea = np.zeros(shp, 'int16')
     genutzt = []
     for art, liste in (('hoch', hoch), ('niedrig', niedrig)):
         for cc, k, pegel, hs in liste:
@@ -503,6 +506,9 @@ def kelp_jahr(ziel):
                 ndvi = (sz['B08'] - sz['B04']) / (sz['B08'] + sz['B04'])
             hell = klar & (f > 0.03)
             n_alle += klar; n_hell += hell
+            n_wasser += klar & (scl == 6)
+            # Floß einer Batea: 20 x 27 m, auf 20 m gemittelt nur schwach über dem Wasser (FAI 0,005 bis 0,03)
+            n_batea += klar & (f > 0.005) & (f < 0.06)
             if art == 'hoch':
                 n_gueltig_h += klar; n_wasser_h += klar & (scl == 6)
             else:
@@ -512,8 +518,13 @@ def kelp_jahr(ziel):
                             'wolken_pct': round(cc, 1), 'kacheln': [i.properties.get('s2:mgrs_tile') for i in termine[k]]})
             melde(f'  {art} {k} Pegel {pegel:+.2f} m, Wolken {cc:.0f} %')
     with np.errstate(invalid='ignore', divide='ignore'):
-        anteil_w = n_wasser_h / np.maximum(n_gueltig_h, 1)
-    wasser = (anteil_w >= 0.5) & (n_gueltig_h > 0)
+        anteil_w = np.where(n_gueltig_h > 0, n_wasser_h / np.maximum(n_gueltig_h, 1), n_wasser / np.maximum(n_alle, 1))
+    wasser = anteil_w >= 0.5
+    # ohne jede klare Aufnahme (Bildrand, Wolken): Wert der nächsten beobachteten Zelle
+    leer = n_alle == 0
+    if leer.any():
+        idx = ndi.distance_transform_edt(leer, return_distances=False, return_indices=True)
+        wasser = wasser[idx[0], idx[1]]
     # kleine Löcher (Bateas, Algenflecken) zu Wasser, Inseln und Felsen über 0,05 km² bleiben Land
     loch = ndi.binary_fill_holes(wasser) & ~wasser
     lab, n = ndi.label(loch)
@@ -526,21 +537,24 @@ def kelp_jahr(ziel):
     with np.errstate(invalid='ignore', divide='ignore'):
         f_hell = n_hell / np.maximum(n_alle, 1)
         f_veg = n_veg / np.maximum(n_niedrig, 1)
-    batea_px = wasser & (dist_land > 150) & (f_hell >= 0.5) & (n_alle >= 3)
-    felder = ndi.binary_dilation(batea_px, iterations=4)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        f_batea = n_batea / np.maximum(n_alle, 1)
+    batea_px = wasser & (dist_land > 200) & (f_batea >= 0.6) & (n_alle >= 4)
+    # Felder: Flöße stehen etwa 100 m auseinander; zusammenfassen und nur Gruppen ab 12 Flößen behalten
+    felder = ndi.binary_closing(ndi.binary_dilation(batea_px, iterations=3), iterations=3)
     lab, n = ndi.label(felder)
     bateas = []
     from shapely.geometry import MultiPoint, mapping
     if n:
         gr = ndi.sum(batea_px, lab, index=np.arange(1, n + 1))
         for i in range(n):
-            if gr[i] < 6:
+            ruf = ndi.label(batea_px & (lab == i + 1))[1] if gr[i] >= 12 else 0
+            if ruf < 12:
                 felder[lab == i + 1] = False
                 continue
             iy, ix = np.nonzero((lab == i + 1) & batea_px)
             lo, la = px_zu_lonlat(G20, iy, ix)
-            hull = MultiPoint(np.c_[lo, la]).convex_hull.buffer(0.0003).simplify(0.0001)
-            ruf = ndi.label(batea_px & (lab == i + 1))[1]
+            hull = MultiPoint(np.c_[lo, la]).convex_hull.buffer(0.0004).simplify(0.0001)
             gj = json.loads(json.dumps(mapping(hull)), parse_float=lambda s: round(float(s), 5))
             bateas.append({'type': 'Feature', 'geometry': gj,
                            'properties': {'flosse_ca': int(ruf), 'ria': ria_von(float(la.mean()), float(lo.mean()))}})
@@ -560,10 +574,10 @@ def kelp_jahr(ziel):
                                      'ria': ria_von(c.y, c.x)}})
     schreibe_json(os.path.join(d, f'kelp_{jahr}.geojson'), fc(feats))
     schreibe_json(os.path.join(d, f'bateas_{jahr}.geojson'), fc(bateas))
-    meta = dict(jahr=jahr, stand=iso(JETZT), sensor='Sentinel-2 MSI L2A (10 m, gelesen auf 20 m)',
+    meta = dict(jahr=jahr, version=VERSION['kelp'], stand=iso(JETZT), sensor='Sentinel-2 MSI L2A (10 m, gelesen auf 20 m)',
                 methode='FAI (Hu 2009) > 0,02 und NDVI > 0,15 in mindestens 25 % der klaren Aufnahmen bei Niedrigwasser '
                         '(Pegel ≤ -0,8 m über MSL, Wellen ≤ 1,8 m), Juni bis Mitte Oktober; Wasser = SCL Wasser bei Hochwasser; '
-                        'Bateas = hell (FAI > 0,03) in mindestens der Hälfte aller Aufnahmen und über 150 m vom Ufer',
+                        'Bateas = FAI 0,005 bis 0,06 in mindestens 60 % aller Aufnahmen, über 200 m vom Ufer, Gruppen ab 12 Flößen',
                 raster=dict(G20.meta(1), datei=datei, einheit='Prozent der Niedrigwasser-Aufnahmen mit Makroalgen '
                                                          '(0 = Wasser ohne, fehlend = Land oder zu wenige Aufnahmen)'),
                 wasser=dict(G20.meta(1), datei=wdatei, einheit='1 = Wasser bei Hochwasser, 0 = Land'),
@@ -869,7 +883,7 @@ def landsat_szene(its, ziel, wasser_l):
         s['ergebnis'] = 'wolken'
         return s
     s['raster'] = dict(GL.meta(100), datei=schreibe_raster(os.path.join(d, f'landsat_{key}.i16.gz'), sst, 100))
-    fe = ordne_fronten(fronten(st, GL, gueltig, sensor='Landsat 100 m'), st, GL, gueltig)
+    fe = ordne_fronten(fronten(st, GL, gueltig, low=0.35, high=0.7, sigma=2.0, min_km=2.0, sensor='Landsat 100 m'), st, GL, gueltig)
     zu, med = zungen(st, GL, gueltig)
     schreibe_json(os.path.join(d, f'fronten_{key}.geojson'), fc(fe + zu))
     s.update(fronten=f'fronten_{key}.geojson', n_fronten=len(fe), median=round(med, 2), ergebnis='ok')
@@ -914,6 +928,9 @@ def produkt_sst(ziel):
     d = os.path.join(ziel, 'sst')
     os.makedirs(d, exist_ok=True)
     meta = lies_json(os.path.join(d, 'meta.json'), {'landsat': [], 'slstr': []})
+    if meta.get('version') != VERSION['sst']:
+        meta['landsat'], meta['slstr'] = [], []
+    meta['version'] = VERSION['sst']
     wl, ws = wassermaske(ziel, GL), wassermaske(ziel, GS)
     neu = 0
     fertig = {s['id'] for s in meta['landsat']}
@@ -950,7 +967,7 @@ def produkt_sst(ziel):
             melde(f'sst slstr {it.id[:40]}: {type(e).__name__}: {str(e)[:120]}')
     for k in ('landsat', 'slstr'):
         meta[k] = aufraeumen(d, meta[k], lambda s: [s.get('raster', {}).get('datei'), s.get('fronten')])
-    meta.update(stand=iso(JETZT), methode='Fronten: Canny auf geglätteter SST, Schwellen 0,15/0,35 °C/km (Landsat) bzw. '
+    meta.update(stand=iso(JETZT), methode='Fronten: Canny auf geglätteter SST, Schwellen 0,35/0,7 °C/km (Landsat, Linien ab 2 km) bzw. '
                                          '0,06/0,12 °C/km (SLSTR), Linien ab 1 km bzw. 4 km')
     schreibe_json(os.path.join(d, 'meta.json'), meta)
     return meta, neu
