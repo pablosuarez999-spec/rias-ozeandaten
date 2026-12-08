@@ -317,6 +317,9 @@ def lauf(ziel, archiv):
             x, zz, *_ = hole(DS[art + '_my'], j, bis)
             in_archiv(arch, art, zellen(x, minpix).astype('float16'), zz)
         print(f'MY {j} bis {bis}', flush=True)
+        arch['my_ende'] = tag(bis)
+        if bis.year % 4 == 0:  # zwischendurch sichern, falls der Lauf abbricht
+            archiv_schreiben(archiv, arch)
         j = bis + dt.timedelta(days=1)
     arch['my_ende'] = max(arch['my_ende'], tag(my_ende))
     archiv_schreiben(archiv, arch)
