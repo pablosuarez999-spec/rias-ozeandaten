@@ -102,6 +102,11 @@ def schreibe(ziel, name, p, lon, lat, tiefe, zeiten, felder):
     return meta
 
 
+def grob_mitteln(ds, g):
+    """Mittel über g x g Zellen, fehlende Werte ausgelassen; ganz leere Blöcke bleiben fehlend."""
+    return ds.coarsen(latitude=g, longitude=g, boundary='trim').mean(skipna=True)
+
+
 def hole_copernicus(p):
     import copernicusmarine  # erst hier: ohne Zugang wird das Paket nicht gebraucht
     jetzt = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0, tzinfo=None)
@@ -116,6 +121,9 @@ def hole_copernicus(p):
     if t:  # nur Produkte mit Tiefenachse
         args.update(minimum_depth=t.get('min', 0), maximum_depth=t.get('max', 0.5))
     ds = copernicusmarine.open_dataset(**args)
+    g = int(p.get('grob', 1))
+    if g > 1:  # feines Raster (z. B. 100 m) auf g x g Zellen mitteln; Lücken (Wolken) zählen nicht mit
+        ds = grob_mitteln(ds, g)
     lon, lat = ds['longitude'].values, ds['latitude'].values
     tiefe = ds['depth'].values if 'depth' in ds.dims else np.array([0.0])
     zeiten = [dt.datetime.utcfromtimestamp(int(z) / 1e9) for z in ds['time'].values.astype('datetime64[ns]').astype('int64')]
@@ -428,6 +436,15 @@ def selbsttest():
         for k, v in alt.items():
             if v is not None:
                 os.environ[k] = v
+    # Grobes Raster: Mittel ohne Lücken, leerer Block bleibt leer
+    try:
+        import xarray as xr
+        a = np.arange(36, dtype='float32').reshape(1, 6, 6); a[0, 0, 0] = np.nan; a[0, 3:6, 3:6] = np.nan
+        ds = xr.Dataset({'TUR': (('time', 'latitude', 'longitude'), a)}, coords={'latitude': np.arange(6.0), 'longitude': np.arange(6.0)})
+        r = grob_mitteln(ds, 3)['TUR'].values
+        assert r.shape == (1, 2, 2) and abs(r[0, 0, 0] - np.nanmean(a[0, :3, :3])) < 1e-5 and np.isnan(r[0, 1, 1]), r
+    except ImportError:
+        pass  # xarray kommt erst mit copernicusmarine
     print('Selbsttest Ozeanabruf: grün')
     return 0
 

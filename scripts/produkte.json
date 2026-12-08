@@ -50,6 +50,56 @@
       "algorithmus": "CMEMS OC-CCI Atlantik (L3)",
       "attribution": "E.U. Copernicus Marine Service Information, OCEANCOLOUR_ATL_BGC_L3_NRT_009_111"
     },
+    "transp_multi1km": {
+      "titel": "Copernicus Sichttiefe, Abschwächung KD490, Schwebstoff SPM, mehrere Sensoren 1 km, täglich (L3, NRT)",
+      "quelle": "copernicus",
+      "dataset_id": "cmems_obs-oc_atl_bgc-transp_nrt_l3-multi-1km_P1D",
+      "variablen": {
+        "KD490": 1000,
+        "SPM": 1000,
+        "ZSD": 100
+      },
+      "log10": [
+        "KD490",
+        "SPM"
+      ],
+      "kasten": {
+        "lon_min": -9.35,
+        "lon_max": -8.55,
+        "lat_min": 41.85,
+        "lat_max": 42.65
+      },
+      "stunden_zurueck": 744,
+      "stunden_voraus": 0,
+      "sensor": "Sentinel-3 OLCI, MODIS-Aqua, VIIRS (zusammengeführt)",
+      "algorithmus": "CMEMS Atlantik: KD490, SPM, ZSD nach Lee et al. 2015 (L3)",
+      "attribution": "E.U. Copernicus Marine Service Information, OCEANCOLOUR_ATL_BGC_L3_NRT_009_111"
+    },
+    "tur_hr": {
+      "titel": "Copernicus Trübung TUR und Schwebstoff SPM, Küste hochaufgelöst (100 m, auf 3 x 3 gemittelt), täglich (L3, NRT)",
+      "quelle": "copernicus",
+      "dataset_id": "cmems_obs_oc_ibi_bgc_tur-spm-chl_nrt_l3-hr-mosaic_P1D-m",
+      "variablen": {
+        "TUR": 1000,
+        "SPM": 1000
+      },
+      "log10": [
+        "TUR",
+        "SPM"
+      ],
+      "grob": 3,
+      "kasten": {
+        "lon_min": -9.35,
+        "lon_max": -8.55,
+        "lat_min": 41.85,
+        "lat_max": 42.65
+      },
+      "stunden_zurueck": 744,
+      "stunden_voraus": 0,
+      "sensor": "Sentinel-2 MSI, Landsat 8/9 OLI (Mosaik)",
+      "algorithmus": "CMEMS HR-OC IBI: Trübung (FNU) und SPM (g/m³), Küstenalgorithmus nach Nechad",
+      "attribution": "E.U. Copernicus Marine Service Information, OCEANCOLOUR_IBI_BGC_HR_L3_NRT_009_204"
+    },
     "hfradar": {
       "titel": "HF-Radar Galicien: gemessene Oberflächenströmung (stündlich, 6 km)",
       "quelle": "pde_hfr",
