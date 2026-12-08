@@ -352,6 +352,34 @@
             "Choco"
           ],
           "wiss": "Sepia officinalis"
+        },
+        "lubina": {
+          "ids": [
+            "1_271"
+          ],
+          "namen": [
+            "Robaliza"
+          ],
+          "wiss": "Dicentrarchus labrax"
+        },
+        "abadejo": {
+          "ids": [
+            "1_321"
+          ],
+          "namen": [
+            "Abadexo"
+          ],
+          "wiss": "Pollachius pollachius"
+        },
+        "sargo": {
+          "ids": [
+            "1_345"
+          ],
+          "namen": [
+            "Sargo común",
+            "Sargo"
+          ],
+          "wiss": "Diplodus sargus"
         }
       }
     }
