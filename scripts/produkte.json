@@ -382,6 +382,43 @@
           "wiss": "Diplodus sargus"
         }
       }
+    },
+    "gfw": {
+      "titel": "Fischereiaufwand nach AIS je Tag, Zelle und Fanggerät (Global Fishing Watch, ohne Schiffsangaben)",
+      "quelle": "gfw",
+      "datensatz": "public-global-fishing-effort:latest",
+      "kasten": [
+        -9.4,
+        41.8,
+        -8.5,
+        42.7
+      ],
+      "zelle": 0.02,
+      "tage": 60,
+      "attribution": "Global Fishing Watch, globalfishingwatch.org (CC BY-NC 4.0)"
+    },
+    "vbd": {
+      "titel": "Beleuchtete Boote nachts je Zelle (VIIRS Boat Detection, Earth Observation Group)",
+      "quelle": "eog_vbd",
+      "basis": "https://eogdata.mines.edu/wwwdata/viirs_products/vbd/v23/global-saa/nrt/",
+      "client_id": "eogdata_oidc",
+      "client_secret": "2677ad81-521b-4869-8480-6d05b9e57d48",
+      "_hinweis": "client_secret ist der von EOG öffentlich dokumentierte Wert für die Anmeldung per Skript, kein persönlicher Zugang. Pfad basis nach erster Anmeldung prüfen.",
+      "kasten": [
+        -9.4,
+        41.8,
+        -8.5,
+        42.7
+      ],
+      "zelle": 0.02,
+      "tage": 30,
+      "qf_boot": [
+        1,
+        2,
+        3,
+        8
+      ],
+      "attribution": "Earth Observation Group, Payne Institute, Colorado School of Mines (VIIRS Boat Detection)"
     }
   }
 }

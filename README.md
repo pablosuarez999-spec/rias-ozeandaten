@@ -17,6 +17,8 @@ Das Produkt `lonxa` stammt aus den öffentlichen Statistiken der Xunta de Galici
 | `chl_cmems_olci300` | OCEANCOLOUR_ATL_BGC_L3_NRT_009_111 (`cmems_obs-oc_atl_bgc-plankton_nrt_l3-olci-300m_P1D`) | Chlorophyll-a und Unsicherheit, täglich, letzte 31 Tage |
 | `hfradar` | Puertos del Estado, HF-Radar Galicien (`radar_local_galicia`, OPeNDAP) | Gemessene Oberflächenströmung u, v (oberste 1 bis 2 m), stündlich, 6 km, letzte 72 Stunden |
 | `lonxa` | Xunta de Galicia, pescadegalicia.gal | Erstverkauf in kg je Tag (letzte 120 Tage) und je Monat (5 Jahre), je Lonja der Rías Baixas und Art: Sardine, Stöcker, Makrelen, Sardelle, Sandaal, Kalmare, Sepia |
+| `gfw` | Global Fishing Watch (4Wings, AIS) | Fischereistunden je Tag, Zelle 0,02° und Fanggerät-Gruppe (cerco, angel, schlepp, stellnetz, reusen, andere), letzte 60 Tage, ohne Schiffsangaben. Braucht das Secret `GFW_TOKEN` |
+| `vbd` | Earth Observation Group, VIIRS Boat Detection | beleuchtete Boote je Nacht und Zelle 0,02°, letzte 30 Nächte. Braucht die Secrets `EOG_USER` und `EOG_PASS` (kostenloses EOG-Konto); Pfad `basis` nach der ersten Anmeldung prüfen |
 
 Ausschnitt für alle Produkte: 41,85 bis 42,65 N, 9,35 bis 8,55 W.
 
@@ -51,6 +53,7 @@ Zweig `daten`:
 - `<produkt>/<var>_<JJJJMMTT>.i16.gz`: gzip, Int16 little-endian, Reihenfolge [Stunde][Tiefe][lat][lon],
   Wert = Messgröße × Faktor (bei `log10`-Variablen log10(Messgröße) × Faktor), fehlend = -32768
 - `lonxa/lonxa.json`: `lonxas` (Name, Ría, Lage; `hochsee` = landet auch Fang von außerhalb der Rías), `arten`, `tage` {JJJJMMTT: {lonja: {art: kg}}}, `monate` {JJJJMM: {lonja: {art: kg}}}. Kein Eintrag heißt kein Verkauf (oder Lonja geschlossen).
+- `gfw/aktiv.json`, `vbd/aktiv.json`: `einheit`, `zelle` (Grad), `gruppen`, `tage` {JJJJMMTT: [[lat, lon, gruppe, wert], ...]} mit Zellmitte. Fehlt das Secret, gibt es den Ordner nicht und `index.json` nennt `zugang: fehlt`. Nur gebündelt, nie je Schiff.
 
 ## Chlorophyll-Zeitreihe (Zweig `chlreihe`)
 

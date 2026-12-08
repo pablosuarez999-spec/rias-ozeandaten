@@ -37,6 +37,11 @@ jobs:
       - name: Abrufen und zuschneiden
         id: abruf
         if: steps.zugang.outputs.zugang == 'da'
+        env:
+          # Fischereiaktivität (optional): fehlen die Secrets, überspringt abruf.py nur diese Produkte
+          GFW_TOKEN: ${{ secrets.GFW_TOKEN }}
+          EOG_USER: ${{ secrets.EOG_USER }}
+          EOG_PASS: ${{ secrets.EOG_PASS }}
         run: python3 scripts/abruf.py "$RUNNER_TEMP/daten"
       - name: Auf Zweig daten legen
         if: steps.zugang.outputs.zugang == 'da' && steps.abruf.outputs.veroeffentlichen == 'ja'

@@ -7,6 +7,9 @@ und schreibt nach <ausgabe>/<produkt>/:
                              Wert = round(x * faktor), fehlend (Land, unter Grund) = -32768
 und <ausgabe>/index.json mit Stand und Status je Produkt.
 Ausnahme quelle "pdg_lonxa" (Anlandungen, keine Raster): <ausgabe>/<produkt>/lonxa.json, siehe hole_pdg_lonxa.
+Ausnahme quelle "gfw" und "eog_vbd" (Fischereiaktivität, gerastert, ohne Schiffsnamen): <ausgabe>/<produkt>/aktiv.json, siehe
+hole_gfw und hole_vbd. Zugang über die Secrets GFW_TOKEN bzw. EOG_USER und EOG_PASS; fehlen sie, wird nur dieses Produkt
+übersprungen (Eintrag im index.json mit zugang "fehlt"), die übrigen laufen weiter.
 
 Zugang: Copernicus Marine liest Name und Passwort aus den Umgebungsvariablen
 COPERNICUSMARINE_SERVICE_USERNAME und COPERNICUSMARINE_SERVICE_PASSWORD (Repository-Secrets).
@@ -321,6 +324,113 @@ def hole_pdg_lonxa(p, oeffnen=None):
             'tage': tage, 'monate': monate}
 
 
+# ---------------------------------------------------------------- Fischereiaktivität (gerastert, keine Schiffsnamen)
+class ZugangFehlt(Exception):
+    pass
+
+
+def _zelle(lat, lon, d):
+    """Mitte der Rasterzelle (Kantenlänge d Grad), in der der Punkt liegt."""
+    import math
+    return round((math.floor(lat / d) + 0.5) * d, 4), round((math.floor(lon / d) + 0.5) * d, 4)
+
+
+def _kasten(p):
+    w, s_, e, n = p['kasten']
+    return {'type': 'Polygon', 'coordinates': [[[w, s_], [e, s_], [e, n], [w, n], [w, s_]]]}
+
+
+GFW_GRUPPE = {'purse_seines': 'cerco', 'tuna_purse_seines': 'cerco', 'other_purse_seines': 'cerco', 'squid_jigger': 'angel',
+              'pole_and_line': 'angel', 'set_longlines': 'angel', 'drifting_longlines': 'angel', 'trollers': 'angel',
+              'trawlers': 'schlepp', 'set_gillnets': 'stellnetz', 'pots_and_traps': 'reusen'}
+
+
+def hole_gfw(p, oeffnen=None):
+    """Fischereiaufwand aus AIS (Global Fishing Watch, 4Wings-Bericht), Stunden je Tag, Zelle und Fanggerät-Gruppe.
+    Nur gebündelt nach Fanggerät, nie je Schiff. Kleine Boote ohne AIS fehlen; Daten kommen mit einigen Tagen Verzug."""
+    import urllib.request
+    tok = os.environ.get('GFW_TOKEN')
+    if not tok and oeffnen is None:
+        raise ZugangFehlt('GFW_TOKEN')
+    if oeffnen is None:
+        def oeffnen(req):
+            with urllib.request.urlopen(req, timeout=180) as r:
+                return r.read().decode('utf-8')
+    heute = dt.date.today()
+    von = heute - dt.timedelta(days=p.get('tage', 60))
+    q = (f"https://gateway.api.globalfishingwatch.org/v3/4wings/report?spatial-resolution=HIGH&temporal-resolution=DAILY"
+         f"&group-by=GEARTYPE&datasets[0]={p.get('datensatz', 'public-global-fishing-effort:latest')}"
+         f"&date-range={von.isoformat()},{heute.isoformat()}&format=JSON").replace('[', '%5B').replace(']', '%5D')
+    req = urllib.request.Request(q, data=json.dumps({'geojson': _kasten(p)}).encode(), method='POST',
+                                 headers={'Authorization': f'Bearer {tok}', 'Content-Type': 'application/json'})
+    j = json.loads(oeffnen(req))
+    d, tage = p.get('zelle', 0.02), {}
+    for e in j.get('entries', []):
+        for _, zeilen in e.items():
+            for z in zeilen or []:
+                try:
+                    la, lo, h = float(z['lat']), float(z['lon']), float(z.get('hours') or 0)
+                except (KeyError, TypeError, ValueError):
+                    continue
+                tag = str(z.get('date', ''))[:10].replace('-', '')
+                if len(tag) != 8 or h <= 0:
+                    continue
+                g = GFW_GRUPPE.get(str(z.get('geartype', '')).lower(), 'andere')
+                k = _zelle(la, lo, d) + (g,)
+                tage.setdefault(tag, {})[k] = tage.setdefault(tag, {}).get(k, 0) + h
+    return {'stand': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), 'titel': p.get('titel'), 'attribution': p.get('attribution'),
+            'art': 'stunden', 'einheit': 'Fischereistunden (AIS)', 'zelle': d, 'gruppen': sorted(set(GFW_GRUPPE.values())) + ['andere'],
+            'tage': {t: [[k[0], k[1], k[2], round(v, 2)] for k, v in sorted(z.items())] for t, z in sorted(tage.items())}}
+
+
+EOG_TOKEN = 'https://eogauth.mines.edu/auth/realms/master/protocol/openid-connect/token'
+
+
+def hole_vbd(p, oeffnen=None):
+    """Beleuchtete Boote nachts (VIIRS Boat Detection, Earth Observation Group, Colorado School of Mines), Anzahl je Nacht und Zelle.
+    Lichtfischerei (Kalmarangeln, Ringwade mit Licht) zeigt Kalmar und Köderfisch an. Anmeldung mit EOG-Konto (Passwort-Grant).
+    p['basis']: Verzeichnis der täglichen CSV-Dateien; gesucht wird je Nacht eine Datei mit dJJJJMMTT im Namen."""
+    import csv as _csv
+    import io
+    import urllib.parse
+    import urllib.request
+    nutzer, pw = os.environ.get('EOG_USER'), os.environ.get('EOG_PASS')
+    if (not nutzer or not pw) and oeffnen is None:
+        raise ZugangFehlt('EOG_USER/EOG_PASS')
+    if oeffnen is None:
+        def oeffnen(req):
+            with urllib.request.urlopen(req, timeout=180) as r:
+                return r.read().decode('utf-8', 'replace')
+    t = json.loads(oeffnen(urllib.request.Request(EOG_TOKEN, method='POST', data=urllib.parse.urlencode({
+        'client_id': p.get('client_id', 'eogdata_oidc'), 'client_secret': p.get('client_secret', ''),
+        'username': nutzer or '', 'password': pw or '', 'grant_type': 'password'}).encode())))['access_token']
+    auth = {'Authorization': f'Bearer {t}'}
+    liste = oeffnen(urllib.request.Request(p['basis'], headers=auth))
+    dateien = re.findall(r'href="([^"]+\.csv(?:\.gz)?)"', liste)
+    w, s_, e, n = p['kasten']
+    d, tage = p.get('zelle', 0.02), {}
+    heute = dt.date.today()
+    for k in range(1, p.get('tage', 30) + 1):
+        tag = (heute - dt.timedelta(days=k)).strftime('%Y%m%d')
+        f = next((x for x in dateien if f'd{tag}' in x), None)
+        if not f:
+            continue
+        roh = oeffnen(urllib.request.Request(urllib.parse.urljoin(p['basis'], f), headers=auth))
+        zahl = {}
+        for z in _csv.DictReader(io.StringIO(roh)):
+            try:
+                la, lo, qf = float(z.get('Lat_DNB') or z['lat']), float(z.get('Lon_DNB') or z['lon']), int(float(z.get('QF_Detect') or 1))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not (s_ <= la <= n and w <= lo <= e) or qf not in p.get('qf_boot', [1, 2, 3, 8]):
+                continue
+            c = _zelle(la, lo, d)
+            zahl[c] = zahl.get(c, 0) + 1
+        tage[tag] = [[c[0], c[1], 'licht', v] for c, v in sorted(zahl.items())]
+    return {'stand': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), 'titel': p.get('titel'), 'attribution': p.get('attribution'),
+            'art': 'anzahl', 'einheit': 'beleuchtete Boote je Nacht (VIIRS)', 'zelle': d, 'gruppen': ['licht'], 'tage': dict(sorted(tage.items()))}
+
+
 def schreibe_lonxa(ziel, name, j):
     os.makedirs(os.path.join(ziel, name), exist_ok=True)
     with open(os.path.join(ziel, name, 'lonxa.json'), 'w', encoding='utf-8') as f:
@@ -345,6 +455,19 @@ def lauf(ziel, nur_zugang=False):
     fehler = 0
     for name, p in prods.items():
         try:
+            if p['quelle'] in ('gfw', 'eog_vbd'):
+                try:
+                    j = hole_gfw(p) if p['quelle'] == 'gfw' else hole_vbd(p)
+                except ZugangFehlt as z:
+                    index['produkte'][name] = {'ok': False, 'zugang': 'fehlt', 'secret': str(z)}
+                    melde(f'{name}: Zugang fehlt (Secret {z}), übersprungen')
+                    continue
+                os.makedirs(os.path.join(ziel, name), exist_ok=True)
+                with open(os.path.join(ziel, name, 'aktiv.json'), 'w', encoding='utf-8') as f:
+                    json.dump(j, f, ensure_ascii=False, separators=(',', ':'))
+                index['produkte'][name] = {'ok': True, 'stand': j['stand'], 'tage': len(j['tage'])}
+                melde(f'{name}: {len(j["tage"])} Tage')
+                continue
             if p['quelle'] == 'pdg_lonxa':
                 j = hole_pdg_lonxa(p)
                 schreibe_lonxa(ziel, name, j)
@@ -362,8 +485,9 @@ def lauf(ziel, nur_zugang=False):
             melde(f'{name}: Abruf fehlgeschlagen ({type(e).__name__}: {str(e)[:200]})')
     with open(os.path.join(ziel, 'index.json'), 'w', encoding='utf-8') as f:
         json.dump(index, f, ensure_ascii=False, indent=1)
-    setze_output('veroeffentlichen', 'ja' if fehler < len(prods) else 'nein')
-    return 1 if fehler == len(prods) else 0
+    ok = sum(1 for v in index['produkte'].values() if v.get('ok'))
+    setze_output('veroeffentlichen', 'ja' if ok else 'nein')
+    return 0 if ok else 1
 
 
 def selbsttest():
@@ -422,6 +546,27 @@ def selbsttest():
     j = hole_pdg_lonxa(q, oeffnen)
     assert j['tage']['20261103']['baiona'] == {'sardina': 1296.1, 'caballa': 5.2}, j['tage']
     assert j['monate']['202501']['baiona'] == {'lura': 1.0} and seiten == ['abc', 'abc'], (j['monate'], seiten)
+    # Fischereiaktivität mit erfundenen Antworten: gerastert, gebündelt, ohne Schiffsangaben
+    kasten = {'kasten': [-9.4, 41.8, -8.5, 42.7], 'zelle': 0.02, 'tage': 3}
+    gfw_antwort = json.dumps({'entries': [{'public-global-fishing-effort:v3.0': [
+        {'lat': 42.205, 'lon': -8.905, 'hours': 1.5, 'date': '2026-11-30', 'geartype': 'purse_seines', 'shipName': 'X'},
+        {'lat': 42.215, 'lon': -8.915, 'hours': 0.5, 'date': '2026-11-30', 'geartype': 'other_purse_seines'},
+        {'lat': 42.30, 'lon': -8.80, 'hours': 2, 'date': '2026-12-01', 'geartype': 'squid_jigger'}]}]})
+    g = hole_gfw(kasten, lambda req: gfw_antwort)
+    assert g['tage']['20261130'] == [[42.21, -8.91, 'cerco', 2.0]] and g['tage']['20261201'] == [[42.31, -8.79, 'angel', 2.0]], g['tage']
+    assert 'shipName' not in json.dumps(g) and 'X' not in json.dumps(g['tage'])
+    gestern = (dt.date.today() - dt.timedelta(days=1)).strftime('%Y%m%d')
+
+    def vbd_oeffnen(req):
+        u = req.full_url
+        if 'token' in u:
+            return json.dumps({'access_token': 'tok'})
+        assert req.headers.get('Authorization') == 'Bearer tok'
+        if u.endswith('/'):
+            return f'<a href="VBD_npp_d{gestern}_test.csv">x</a>'
+        return 'Lat_DNB,Lon_DNB,QF_Detect' + chr(10) + chr(10).join(['42.25,-8.85,1', '42.251,-8.851,2', '42.25,-8.85,10', '45.0,-8.0,1'])
+    v = hole_vbd(dict(kasten, basis='https://example.org/vbd/'), vbd_oeffnen)
+    assert v['tage'] == {gestern: [[42.25, -8.85, 'licht', 2]]}, v['tage']
     # Zugang fehlt: nichts schreiben, Rückgabe 0. Still nachgestellt: ohne Ausgabe, ohne Zusammenfassung und ohne
     # Step-Output, sonst stünde im Protokoll des echten Laufs fälschlich "Zugang fehlt".
     stumm = (ENV_NAME, ENV_PW, 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY')
