@@ -1,0 +1,63 @@
+# Chlorophyll-Zeitreihe für Rías Spotfinder: täglich Copernicus Ocean Colour (L4 lückengefüllt und L3 mit Wolkenlücken,
+# 1 km, seit 1997; OLCI 300 m für Hotspots) auswerten (scripts/chlreihe.py) und auf den Zweig "chlreihe" legen
+# (immer genau ein Commit, Force-Push). Das Archiv der Tageswerte liegt im Actions-Cache; fehlt es, holt der Lauf
+# alles seit 1997 neu (dauert länger). Zugang: dieselben Secrets wie der Ablauf Ozeandaten.
+name: Chlorophyll-Reihe
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: chlreihe
+  cancel-in-progress: false
+jobs:
+  chl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
+      COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python-Pakete und Selbsttest
+        run: |
+          pip install --quiet numpy scipy copernicusmarine
+          python scripts/chlreihe.py --selbsttest
+      - name: Archiv holen
+        uses: actions/cache/restore@v4
+        with:
+          path: archiv
+          key: chl-archiv-${{ github.run_id }}
+          restore-keys: chl-archiv-
+      - name: Auswerten
+        run: |
+          test -n "$COPERNICUSMARINE_SERVICE_USERNAME" || { echo "Zugang fehlt"; exit 1; }
+          python scripts/chlreihe.py "$RUNNER_TEMP/chl" archiv/chl.npz
+      - name: Archiv sichern
+        if: always() && hashFiles('archiv/chl.npz') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: archiv
+          key: chl-archiv-${{ github.run_id }}
+      - name: Auf Zweig chlreihe legen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd "$RUNNER_TEMP/chl"
+          cp "$GITHUB_WORKSPACE/README.md" README.md
+          git init -q -b chlreihe
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Chlorophyll $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" chlreihe
+          du -sh . | tee -a "$GITHUB_STEP_SUMMARY"

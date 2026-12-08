@@ -51,3 +51,18 @@ Zweig `daten`:
 - `<produkt>/<var>_<JJJJMMTT>.i16.gz`: gzip, Int16 little-endian, Reihenfolge [Stunde][Tiefe][lat][lon],
   Wert = Messgröße × Faktor (bei `log10`-Variablen log10(Messgröße) × Faktor), fehlend = -32768
 - `lonxa/lonxa.json`: `lonxas` (Name, Ría, Lage; `hochsee` = landet auch Fang von außerhalb der Rías), `arten`, `tage` {JJJJMMTT: {lonja: {art: kg}}}, `monate` {JJJJMM: {lonja: {art: kg}}}. Kein Eintrag heißt kein Verkauf (oder Lonja geschlossen).
+
+## Chlorophyll-Zeitreihe (Zweig `chlreihe`)
+
+Ablauf `chlreihe.yml`, täglich, Skript `scripts/chlreihe.py`. Copernicus Ocean Colour Atlantik:
+L4 lückengefüllt (Jahresgang, Anomalie, Trend) und L3 mit Wolkenlücken (Beobachtungen), je 1 km seit 1997-09-04,
+auf Zellen von 2 x 2 Bildpunkten (etwa 2,3 km) gemittelt; OLCI 300 m NRT der letzten Tage für Hotspots.
+
+| Datei | Inhalt |
+|---|---|
+| `meta.json` | Stand, Gitter, Zeitachsen, Regionen (Arousa, Pontevedra, Vigo, Baiona, Schelf) mit Jahresgang und Trend, Hotspots |
+| `zellen.json` | je Wasserzelle: Region, Jahresgang (Mittel plus drei Harmonische von log10 Chl), Trend in % je Jahr mit Fehler |
+| `block_<by>_<bx>.i16.gz` | je 5 x 5 Zellen: [Zelle][L3 365 Tage, L4 365 Tage, L3 Monate, L4 Monate seit 1997-09] |
+| `ria.i16.gz` | [Region][L3 alle Tage, L4 alle Tage seit 1997-09-04] |
+
+Werte log10(Chl mg/m³) x 1000 als Int16 little endian, -32768 = keine Messung (Wolke oder Land).
