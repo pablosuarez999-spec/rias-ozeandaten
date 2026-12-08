@@ -226,63 +226,52 @@ def klima_wert(koeff, i):
     return harmonische([i])[0] @ koeff
 
 
-def hotspots(olci, zeiten, lat, lon, g, koeff_z, wasser_index, nmax=8, abstand_km=3.0):
-    """Stellen mit dem höchsten Chlorophyll der letzten 1 bis 3 wolkenfreien Tage (OLCI 300 m).
-    Je Bildpunkt der jüngste gültige Wert; geglättet 3 x 3; lokale Maxima; nur wenn mindestens 1,5-fach über dem
-    Jahresgang der Zelle oder über dem Umfeld (etwa 4 km); höchstens nmax mit Mindestabstand."""
+def hotspots(l3, letzter, g, wasser, koeff_z, nmax=8, abstand_km=3.0):
+    """Zellen mit dem höchsten Chlorophyll der letzten 1 bis 3 wolkenfreien Tage (L3 mehrere Sensoren, 1 km, Zellen
+    2,3 km; OLCI 300 m allein zeigt an der Küste oft über 100 mg/m³ und taugt dafür nicht). Je Zelle die jüngste Messung;
+    lokales Maximum (3 x 3 Zellen); 1 bis 30 mg/m³; mindestens 1,25-fach über dem Umfeld (5 x 5 Zellen ohne die Mitte)
+    und mindestens 1,5-fach über dem Jahresgang oder dem Umfeld; höchstens nmax mit Mindestabstand."""
     from scipy import ndimage
-    t, ny, nx = olci.shape
-    land = ~np.isfinite(olci).any(0)  # nie gemessen: Land oder Küstenrand
-    klar = [k for k in range(t) if np.isfinite(olci[k]).sum() >= max(50, 0.2 * (~land).sum())]
-    info = {'tage_klar': [zeiten[k].isoformat() for k in klar[-3:]], 'tage_geprueft': len(zeiten)}
-    if not klar:
+    ny, nx = g['nlat'], g['nlon']
+    wm = np.zeros(ny * nx, bool); wm[wasser] = True; wm = wm.reshape(ny, nx)
+    K = np.full((7, ny * nx), np.nan); K[:, wasser] = koeff_z; K = K.reshape(7, ny, nx)
+    tage = [k for k in range(max(0, letzter - 6), letzter + 1) if np.isfinite(l3[k].reshape(ny, nx)[wm]).sum() >= 0.3 * wm.sum()]
+    info = {'tage_klar': [datum(k).isoformat() for k in tage[-3:]], 'tage_geprueft': 7, 'sensor': 'L3 mehrere Sensoren 1 km'}
+    if not tage:
         info['ergebnis'] = 'wolken'
         return [], info
-    use = klar[-3:]
-    comp = np.full((ny, nx), np.nan, 'float32')
-    wann = np.full((ny, nx), -1, int)
-    for k in use:  # jüngster gewinnt
-        ok = np.isfinite(olci[k])
-        comp[ok] = olci[k][ok]
-        wann[ok] = k
-    rand = ndimage.binary_dilation(land, iterations=1)
-    v = np.where(np.isfinite(comp), comp, 0.0)
-    w = np.isfinite(comp).astype(float)
-    glatt = ndimage.uniform_filter(v, 3) / np.maximum(ndimage.uniform_filter(w, 3), 1e-6)
-    glatt[~np.isfinite(comp)] = np.nan
-    um = ndimage.uniform_filter(v, 15) / np.maximum(ndimage.uniform_filter(w, 15), 1e-6)
-    gmax = ndimage.maximum_filter(np.nan_to_num(glatt, nan=-9), size=9)
-    kand = np.isfinite(glatt) & (glatt >= gmax - 1e-6) & ~rand & (glatt >= 0.0)  # ab 1 mg/m³
-    ys, xs = np.nonzero(kand)
+    comp = np.full((ny, nx), np.nan); wann = np.full((ny, nx), -1)
+    for k in tage[-3:]:
+        v = l3[k].reshape(ny, nx); ok = np.isfinite(v) & wm
+        comp[ok] = v[ok]; wann[ok] = k
+    klima = np.full((ny, nx), np.nan)
+    for y, x in zip(*np.nonzero(np.isfinite(comp))):
+        klima[y, x] = klima_wert(K[:, y, x], int(wann[y, x]))
+    an = comp - klima
+    if np.isfinite(an).sum() > 20:  # ganze Aufnahme über normal: Hinweis auf Szeneneffekt
+        info['szene_faktor'] = round(float(10 ** np.nanmedian(an)), 2)
+    v = np.nan_to_num(comp); w = np.isfinite(comp).astype(float)
+    um = (ndimage.uniform_filter(v, 5) * 25 - v) / np.maximum(ndimage.uniform_filter(w, 5) * 25 - w, 1e-6)
+    um[(ndimage.uniform_filter(w, 5) * 25 - w) < 4] = np.nan
+    gmax = ndimage.maximum_filter(np.nan_to_num(comp, nan=-9), 3)
+    kand = np.isfinite(comp) & (comp >= gmax - 1e-9) & (comp >= 0) & (comp <= np.log10(30))
     liste = []
-    for y, x in zip(ys, xs):
-        la, lo = float(lat[y]), float(lon[x])
-        ci = int(round((la - g['lat0']) / g['dlat'])), int(round((lo - g['lon0']) / g['dlon']))
-        if not (0 <= ci[0] < g['nlat'] and 0 <= ci[1] < g['nlon']):
+    for y, x in zip(*np.nonzero(kand)):
+        au = float(comp[y, x] - um[y, x]) if np.isfinite(um[y, x]) else None
+        ak = float(an[y, x]) if np.isfinite(an[y, x]) else None
+        if au is None or au < np.log10(1.25) or max(au, ak if ak is not None else -9) < np.log10(1.5):
             continue
-        zelle = ci[0] * g['nlon'] + ci[1]
-        wi = wasser_index.get(zelle)
-        d = zeiten[wann[y, x]]
-        an_k = None
-        if wi is not None and np.isfinite(koeff_z[0, wi]):
-            an_k = float(glatt[y, x] - klima_wert(koeff_z[:, wi], tag(d)))
-        an_u = float(glatt[y, x] - um[y, x])
-        score = max(an_k if an_k is not None else -9, an_u)
-        if score < np.log10(1.5):
-            continue
-        liste.append(dict(lat=round(la, 5), lon=round(lo, 5), chl=round(10 ** float(glatt[y, x]), 2),
-                          chl_punkt=round(10 ** float(comp[y, x]), 2), datum=d.isoformat(),
-                          faktor_klima=round(10 ** an_k, 2) if an_k is not None else None,
-                          faktor_umfeld=round(10 ** an_u, 2), zelle=zelle, region=region_von(la, lo), _s=score, _v=float(glatt[y, x])))
-    liste.sort(key=lambda h: -h['_v'])
+        la, lo = g['lat0'] + y * g['dlat'], g['lon0'] + x * g['dlon']
+        liste.append(dict(lat=round(la, 5), lon=round(lo, 5), chl=round(10 ** float(comp[y, x]), 2), datum=datum(int(wann[y, x])).isoformat(),
+                          faktor_klima=round(10 ** ak, 2) if ak is not None else None, faktor_umfeld=round(10 ** au, 2),
+                          zelle=int(y * nx + x), region=region_von(la, lo)))
+    liste.sort(key=lambda h: -h['chl'])
     out = []
     for h in liste:
         if all(np.hypot((h['lat'] - o['lat']) * 111.2, (h['lon'] - o['lon']) * 111.2 * np.cos(np.radians(h['lat']))) >= abstand_km for o in out):
             out.append(h)
         if len(out) >= nmax:
             break
-    for h in out:
-        h.pop('_s'), h.pop('_v')
     info['ergebnis'] = 'ok'
     return out, info
 
@@ -360,13 +349,8 @@ def lauf(ziel, archiv):
         rl3[:, r] = v
     kr = jahresgang(rl4, letzter)
     pr, sr = trend(monate(rl4, 15), kr, letzter)
-    # Hotspots aus OLCI 300 m
-    try:
-        o, oz, olat, olon = hole(DS['olci'], heute - dt.timedelta(days=6), heute)
-        hs, hinfo = hotspots(o, oz, olat, olon, g, kz, widx)
-    except Exception as e:
-        print('OLCI fehlt:', e)
-        hs, hinfo = [], {'ergebnis': 'fehlt'}
+    # Hotspots aus den letzten wolkenfreien Tagen
+    hs, hinfo = hotspots(l3, letzter, g, wasser, kz)
     # Schreiben
     os.makedirs(ziel, exist_ok=True)
     for f in os.listdir(ziel):
@@ -412,7 +396,7 @@ def lauf(ziel, archiv):
         hotspots=hs, hotspot_info=hinfo,
         jahresgang='Mittel plus drei Harmonische von log10(Chl), L4 lückengefüllt, volle Jahre 1998 bis ' + str(datum(letzter).year - 1),
         trend='linear auf Monatsanomalien L4 ab 1998-01, Fehler mit Autokorrelation 1. Ordnung',
-        quellen=dict(l4=[DS['l4_my'], DS['l4_nrt']], l3=[DS['l3_my'], DS['l3_nrt']], hotspots=DS['olci']),
+        quellen=dict(l4=[DS['l4_my'], DS['l4_nrt']], l3=[DS['l3_my'], DS['l3_nrt']], hotspots=DS['l3_nrt']),
         attribution='E.U. Copernicus Marine Service Information: OCEANCOLOUR_ATL_BGC_L4_MY_009_118, OCEANCOLOUR_ATL_BGC_L4_NRT_009_116, OCEANCOLOUR_ATL_BGC_L3_MY_009_113, OCEANCOLOUR_ATL_BGC_L3_NRT_009_111')
     with open(os.path.join(ziel, 'meta.json'), 'w', encoding='utf-8') as f:
         json.dump(meta, f, ensure_ascii=False, separators=(',', ':'))
@@ -439,15 +423,15 @@ def selbsttest():
     a = np.full((1, 4, 4), np.nan, 'float32'); a[0, 0, 0] = 1; a[0, 0, 1] = 3; a[0, 1, 0] = 2
     m = zellen(a, 2)
     assert abs(m[0, 0] - 2) < 1e-6 and np.isnan(m[0, 1])
-    # Hotspot: ein Fleck mit 8 mg/m³ in 1 mg/m³
-    ny, nx = 60, 60
-    lat = 42.0 + np.arange(ny) * 0.003; lon = -9.0 + np.arange(nx) * 0.004
-    o = np.full((2, ny, nx), 0.0, 'float32'); o[:, :, :3] = np.nan
-    o[1, 30:33, 30:33] = np.log10(8)
+    # Hotspot: ein Fleck mit 8 mg/m³ in 1 mg/m³ auf 10 x 10 Zellen
     g = dict(lat0=42.0, dlat=0.02, nlat=10, lon0=-9.0, dlon=0.025, nlon=10)
-    hs, info = hotspots(o, [dt.date(2026, 12, 1), dt.date(2026, 12, 2)], lat, lon, g, np.full((7, 1), np.nan), {})
-    assert len(hs) == 1 and hs[0]['chl'] > 3 and hs[0]['datum'] == '2026-12-02', hs
-    hs2, info2 = hotspots(np.full((2, ny, nx), np.nan, 'float32'), [dt.date(2026, 12, 1)] * 2, lat, lon, g, np.full((7, 1), np.nan), {})
+    wz = np.arange(100); l3 = np.zeros((10, 100), 'float32'); l3[9, 55] = np.log10(8)
+    kz0 = np.zeros((7, 100))
+    hs, info = hotspots(l3, 9, g, wz, kz0)
+    assert len(hs) == 1 and abs(hs[0]['chl'] - 8) < 0.01 and hs[0]['zelle'] == 55 and hs[0]['faktor_klima'] == 8.0, hs
+    l3[9, 55] = np.log10(40)
+    assert hotspots(l3, 9, g, wz, kz0)[0] == []  # über 30 mg/m³: unplausibel
+    hs2, info2 = hotspots(np.full((10, 100), np.nan, 'float32'), 9, g, wz, kz0)
     assert hs2 == [] and info2['ergebnis'] == 'wolken'
     assert i16(np.array([np.nan, 1.234]))[0] == FEHLT
     assert region_von(42.5, -8.9) == 'Arousa' and region_von(42.5, -9.2) == 'Schelf' and region_von(42.24, -8.75) == 'Vigo'
