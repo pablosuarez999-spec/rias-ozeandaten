@@ -1,0 +1,65 @@
+# Satellitenmessungen für Rías Spotfinder: alle 3 Stunden neue Aufnahmen über den Rías Baixas suchen
+# (Sentinel-1, Landsat 8/9, Sentinel-3 SLSTR und OLCI, Sentinel-2; Planetary Computer ohne Konto), auswerten
+# (scripts/satellit.py) und auf den Zweig "satellit" legen. Der Zweig hat immer genau einen Commit (Force-Push);
+# der bisherige Stand wird vorher geholt, damit fertige Aufnahmen und die Jahreskarte nicht neu gerechnet werden.
+# Eigener Zweig, damit sich die Läufe nicht mit "Ozeandaten" (Zweig daten) überschreiben.
+name: Satellit
+on:
+  schedule:
+    - cron: '41 */3 * * *'
+  workflow_dispatch:
+    inputs:
+      nur:
+        description: 'Nur diese Produkte (Komma: kelp,intecmar,sar,sst,fahne,bluete), leer = alle'
+        required: false
+        default: ''
+      kelp_neu:
+        description: 'Jahreskarte Kelp neu rechnen (1 = ja)'
+        required: false
+        default: '0'
+permissions:
+  contents: write
+concurrency:
+  group: satellit
+  cancel-in-progress: false
+jobs:
+  satellit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Skript laden
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python-Pakete
+        run: pip install --quiet numpy scipy scikit-image rasterio shapely pystac-client planetary-computer h5py fsspec aiohttp requests
+      - name: Selbsttest
+        run: python scripts/satellit.py --selbsttest
+      - name: Bisherigen Stand holen
+        run: |
+          git clone -q --depth 1 -b satellit "https://github.com/${{ github.repository }}.git" "$RUNNER_TEMP/sat" || mkdir -p "$RUNNER_TEMP/sat"
+          rm -rf "$RUNNER_TEMP/sat/.git"
+      - name: Auswerten
+        id: lauf
+        env:
+          SAT_NUR: ${{ inputs.nur }}
+          SAT_KELP_NEU: ${{ inputs.kelp_neu }}
+        run: python scripts/satellit.py "$RUNNER_TEMP/sat"
+      - name: Auf Zweig satellit legen
+        if: steps.lauf.outputs.veroeffentlichen == 'ja'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd "$RUNNER_TEMP/sat"
+          cp "$GITHUB_WORKSPACE/README.md" README.md
+          git init -q -b satellit
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Satellit $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" satellit
+          du -sh . | tee -a "$GITHUB_STEP_SUMMARY"

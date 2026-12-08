@@ -20,6 +20,26 @@ Das Produkt `lonxa` stammt aus den öffentlichen Statistiken der Xunta de Galici
 
 Ausschnitt für alle Produkte: 41,85 bis 42,65 N, 9,35 bis 8,55 W.
 
+## Satellitenmessungen (Zweig `satellit`)
+
+Der Ablauf `Satellit` (`.github/workflows/satellit.yml`, Skript `scripts/satellit.py`) läuft alle 3 Stunden, braucht
+keine Zugangsdaten und legt nur zugeschnittene Ergebnisse auf den eigenen Zweig `satellit` (ein Commit, Force-Push;
+der bisherige Stand wird vorher geholt). Quellen: Microsoft Planetary Computer (Sentinel-1 RTC, Sentinel-2 L2A,
+Landsat Collection 2 Level-2, Sentinel-3 SLSTR WST und OLCI WFR; Copernicus Sentinel data, USGS Landsat),
+Open-Meteo (Modellwind, Wasserstand, Regen), INTECMAR (API Estado Zonas Produción).
+
+| Ordner | Inhalt |
+|---|---|
+| `kelp` | Jahreskarte: Wassermaske, Makroalgen an der Oberfläche (Prozent der Niedrigwasser-Aufnahmen, 0,0002° × 0,00025°), Bateafelder |
+| `sar` | Wind aus Radar (CMOD5.N, 1 km), Strömungskanten als Linien (GeoJSON) |
+| `sst` | Wassertemperatur Landsat 100 m und SLSTR 1 km (°C × 100), Fronten und Zungen (GeoJSON) |
+| `fahne` | Schwebstoff aus Sentinel-2 (g/m³ × 10, 60 m), Flussfahnen und Fahnenränder, Regen der 3 Tage davor |
+| `bluete` | OLCI MCI, Chlorophyll (log10), Stufe des Blütenhinweises, 300 m |
+| `intecmar` | Tageslage der Zonen in den Rías Vigo, Pontevedra, Baiona, Arousa |
+
+Raster: gzip, Int16 little-endian, Reihenfolge [lat][lon], lat aufsteigend, Mittelpunkt = `lat0 + i·dlat`,
+`lon0 + j·dlon`, Wert = Größe × `faktor`, fehlend = -32768. Angaben je Datei in `<ordner>/meta.json`.
+
 ## Ablauf und Format
 
 Der Ablauf `Ozeandaten` (`.github/workflows/ozean.yml`) läuft alle 6 Stunden und legt die Dateien auf den Zweig `daten`
