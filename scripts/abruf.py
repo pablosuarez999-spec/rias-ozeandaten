@@ -6,6 +6,7 @@ und schreibt nach <ausgabe>/<produkt>/:
   <var>_<JJJJMMTT>.i16.gz    je Variable und UTC-Tag: Int16 little-endian, Reihenfolge [stunde][tiefe][lat][lon],
                              Wert = round(x * faktor), fehlend (Land, unter Grund) = -32768
 und <ausgabe>/index.json mit Stand und Status je Produkt.
+Ausnahme quelle "pdg_lonxa" (Anlandungen, keine Raster): <ausgabe>/<produkt>/lonxa.json, siehe hole_pdg_lonxa.
 
 Zugang: Copernicus Marine liest Name und Passwort aus den Umgebungsvariablen
 COPERNICUSMARINE_SERVICE_USERNAME und COPERNICUSMARINE_SERVICE_PASSWORD (Repository-Secrets).
@@ -20,6 +21,7 @@ import gzip
 import json
 
 import os
+import re
 import sys
 
 import numpy as np
@@ -187,6 +189,136 @@ def hole_pde_hfr(p, laden=None):
     return lon, lat, np.array([0.0]), zeiten, felder
 
 
+# ---------------------------------------------------------------- Anlandungen je Art und Lonja (pescadegalicia.gal)
+PDG = 'https://www.pescadegalicia.gal'
+PDG_MES = {'xaneiro': 1, 'enero': 1, 'febreiro': 2, 'febrero': 2, 'marzo': 3, 'abril': 4, 'maio': 5, 'mayo': 5,
+           'xuño': 6, 'junio': 6, 'xullo': 7, 'julio': 7, 'agosto': 8, 'setembro': 9, 'septiembre': 9,
+           'outubro': 10, 'octubre': 10, 'novembro': 11, 'noviembre': 11, 'decembro': 12, 'diciembre': 12}
+
+
+def _pdg_body(gruppen, von, bis, lonxas, arten, seite, groesse):
+    """Abfrage wie das Formular „Principais indicadores de vendas nas lonxas“ (Notas de primeira venda)."""
+    g = ['ejercicio', 'fecha', 'diaSemana', 'provincia', 'zonaAdministrativa', 'lonjaAgrupacionView', 'grupoBiologico', 'especie', 'mes']
+    ix = ['fechamax', 'cantidadsum', 'importesum', 'precioMedioany', 'precioMinimomin', 'precioMaximomax', 'provinciacdt',
+          'zonaAdministrativacdt', 'lonjaAgrupacionViewcdt', 'grupoBiologicocdt', 'especiecdt', 'ejerciciocdt', 'mesAgregadocdt', 'fechacdt']
+    col = lambda c, on: {'updated': False, 'selected': False, 'agregated': on, 'codigo': c, 'path': ''}
+    tree = lambda c, h, v: {'tipo': 'TYPE_TREE_MULTIPLE', 'codigo': c, 'path': c + '.id', 'treeHierarchy': h, 'treeNodeFinal': True, 'valor': v, 'texto': ''}
+    return {'totalRegistros': '1', 'paginaActual': seite, 'tamanhoPagina': groesse, 'ordenacionList': [],
+            'columnasAgregateGroups': [col(c, c in gruppen) for c in g],
+            'columnasAgregateIndexes': [col(c, c == 'cantidadsum') for c in ix], 'headerOrder': [], 'mailData': {},
+            'listaFiltros': [{'tipo': 'TYPE_FECHA', 'codigo': 'fecha', 'path': 'fecha', 'isDatetime': False, 'isTimeOnly': False,
+                              'valorDesde': von.strftime('%d/%m/%Y'), 'valorHasta': bis.strftime('%d/%m/%Y'), 'texto': ''},
+                             tree('lonjaAgrupacionViewZonaAdministrativa', ['lonjaAgrupacionViewZonaAdministrativa', 'zonaAdministrativa'], []),
+                             tree('lonjaAgrupacionView', ['lonjaAgrupacionView', 'provincia'], lonxas),
+                             tree('especie', ['especie', 'grupoBiologico'], arten)]}
+
+
+def _pdg_tabelle(html):
+    """Kopfzeile und Zeilen der Ergebnistabelle (HTML-Kommentare und Tags entfernt)."""
+    import html as H
+    html = re.sub(r'<!--.*?-->', '', html, flags=re.S)
+    zeilen = []
+    for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', html, re.S):
+        zellen = [H.unescape(re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', z))).strip() for z in re.findall(r'<t[hd][^>]*>(.*?)</t[hd]>', tr, re.S)]
+        if zellen:
+            zeilen.append(zellen)
+    return zeilen
+
+
+def _pdg_zahl(t):
+    return float(t.replace('.', '').replace(',', '.'))
+
+
+def hole_pdg_lonxa(p, oeffnen=None):
+    """Erstverkäufe (kg) je Tag, Lonja und Art der letzten p['tage'] Tage sowie je Monat der letzten p['jahre'] Jahre.
+    Öffentliches Formular, ohne Konto: Sitzungs-Cookie und CSRF-Token holen, dann POST mit JSON, Antwort als HTML-Tabelle.
+    oeffnen(req) -> Text (für den Selbsttest)."""
+    import http.cookiejar
+    import urllib.request
+    tok = hdr = None
+    if oeffnen is None:
+        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        op.addheaders = [('User-Agent', 'rias-spotfinder ozeandaten (datos abiertos, 1 consulta cada 6 h)')]
+
+        def oeffnen(req):
+            with op.open(req, timeout=90) as r:
+                return r.read().decode('utf-8', 'replace')
+    seite0 = oeffnen(PDG + '/informe-notasventa/agregation')
+    m1 = re.search(r'name="_csrf" content="([^"]+)"', seite0)
+    m2 = re.search(r'name="_csrf_header" content="([^"]+)"', seite0)
+    if m1 and m2:
+        tok, hdr = m1.group(1), m2.group(1)
+    lonxas = {v['id']: k for k, v in p['lonxas'].items()}
+    namen = {v['name']: k for k, v in p['lonxas'].items()}
+    arten_id = {i: a for a, v in p['arten'].items() for i in v['ids']}
+    art_name = {}
+    for a, v in p['arten'].items():
+        for n in v['namen']:
+            art_name[n] = a
+
+    def abfrage(gruppen, von, bis):
+        alle, seite = [], 1
+        while True:
+            body = json.dumps(_pdg_body(gruppen, von, bis, list(lonxas), list(arten_id), seite, 1000)).encode()
+            h = {'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest'}
+            if tok:
+                h[hdr] = tok
+            req = urllib.request.Request(PDG + '/informe-notasventa/agregation?_referer=%252Finforme-notasventa%252Fagregation', data=body, method='POST', headers=h)
+            html = oeffnen(req)
+            t = _pdg_tabelle(html)
+            if not t:
+                raise RuntimeError('keine Tabelle in der Antwort')
+            kopf, zeilen = t[0], [z for z in t[1:] if len(z) == len(t[0]) and not z[0].startswith('Tota')]
+            alle += [dict(zip(kopf, z)) for z in zeilen]
+            m = re.search(r'id="total-elements"[^>]*value="(\d+)"', html)
+            gesamt = int(m.group(1)) if m else len(alle)
+            if len(alle) >= gesamt or not zeilen or seite >= 40:
+                return alle
+            seite += 1
+
+    def schluessel(z):
+        lx = namen.get(z.get('Lonxa', '').strip())
+        sp = z.get('Especie', '').strip()
+        art = art_name.get(sp)
+        if art is None:
+            sp0 = sp.split(' (')[0]
+            art = art_name.get(sp0)
+        return lx, art
+
+    heute = dt.date.today()
+    tage, monate = {}, {}
+    for z in abfrage(('fecha', 'lonjaAgrupacionView', 'especie'), heute - dt.timedelta(days=p.get('tage', 120)), heute):
+        lx, art = schluessel(z)
+        if not lx or not art:
+            continue
+        d = dt.datetime.strptime(z['Data de venda'], '%d/%m/%Y').strftime('%Y%m%d')
+        kg = _pdg_zahl(z['Cantidade (kg)'])
+        tage.setdefault(d, {}).setdefault(lx, {})
+        tage[d][lx][art] = round(tage[d][lx].get(art, 0) + kg, 1)
+    for z in abfrage(('ejercicio', 'mes', 'lonjaAgrupacionView', 'especie'), dt.date(heute.year - p.get('jahre', 5), 1, 1), heute):
+        lx, art = schluessel(z)
+        mo = PDG_MES.get(z.get('Mes', '').strip().lower())
+        if not lx or not art or not mo:
+            continue
+        k = f"{int(z['Ano'])}{mo:02d}"
+        kg = _pdg_zahl(z['Cantidade (kg)'])
+        monate.setdefault(k, {}).setdefault(lx, {})
+        monate[k][lx][art] = round(monate[k][lx].get(art, 0) + kg, 1)
+    if not tage and not monate:
+        raise RuntimeError('keine Zeile erkannt')
+    return {'stand': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), 'titel': p['titel'], 'attribution': p['attribution'],
+            'einheit': 'kg Erstverkauf', 'bis': heute.strftime('%Y%m%d'),
+            'lonxas': {k: {kk: vv for kk, vv in v.items() if kk != 'id'} for k, v in p['lonxas'].items()},
+            'arten': {a: {'namen': v['namen'], 'wiss': v.get('wiss', '')} for a, v in p['arten'].items()},
+            'tage': tage, 'monate': monate}
+
+
+def schreibe_lonxa(ziel, name, j):
+    os.makedirs(os.path.join(ziel, name), exist_ok=True)
+    with open(os.path.join(ziel, name, 'lonxa.json'), 'w', encoding='utf-8') as f:
+        json.dump(j, f, ensure_ascii=False, separators=(',', ':'))
+
+
 def lauf(ziel, nur_zugang=False):
     with open(os.path.join(HIER, 'produkte.json'), encoding='utf-8') as f:
         prods = json.load(f)['produkte']
@@ -205,6 +337,12 @@ def lauf(ziel, nur_zugang=False):
     fehler = 0
     for name, p in prods.items():
         try:
+            if p['quelle'] == 'pdg_lonxa':
+                j = hole_pdg_lonxa(p)
+                schreibe_lonxa(ziel, name, j)
+                index['produkte'][name] = {'ok': True, 'stand': j['stand'], 'tage': len(j['tage']), 'monate': len(j['monate'])}
+                melde(f'{name}: {len(j["tage"])} Tage, {len(j["monate"])} Monate')
+                continue
             lon, lat, tiefe, zeiten, felder = (hole_pde_hfr(p) if p['quelle'] == 'pde_hfr' else hole_copernicus(p))
             m = schreibe(ziel, name, p, lon, lat, tiefe, zeiten, felder)
             n = sum(len(v) for v in m['stunden'].values())
@@ -256,6 +394,26 @@ def selbsttest():
     lon, lat, tf, zt, ff = hole_pde_hfr(q, laden)
     assert len(zt) == 23 and ff['u'].shape == (23, 1, 3, 2), (len(zt), ff['u'].shape)
     assert abs(ff['u'][0, 0, 1, 0] - 0.2) < 1e-6 and np.isnan(ff['u'][0, 0, 0, 1]) and np.isnan(ff['u'][0, 0, 1, 1])
+    # Anlandungen: Formularantwort zerlegen (Kommentare, Tausenderpunkt, Monatsnamen), Seitenwechsel
+    seiten = []
+
+    def oeffnen(req):
+        if isinstance(req, str):
+            return '<meta name="_csrf" content="abc"/><meta name="_csrf_header" content="X-CSRF-TOKEN"/>'
+        seiten.append(req.headers.get('X-csrf-token'))
+        b = json.loads(req.data)
+        if any(c['agregated'] and c['codigo'] == 'fecha' for c in b['columnasAgregateGroups']):
+            return ('<input id="total-elements" type="hidden" value="2"><table><tr><th>Data de venda</th><th>Lonxa</th><th>Especie</th>'
+                    '<th>Cantidade (kg)</th></tr><tr><td>03/11/2026</td><td>Baiona</td><td>Sardiña</td><td><!-- x --> 1.296,10</td></tr>'
+                    '<tr><td>03/11/2026</td><td>Baiona</td><td>Xarda pintada</td><td>5,20</td></tr><tr><td>Totais:</td><td></td><td></td><td>1</td></tr></table>')
+        return ('<input id="total-elements" type="hidden" value="1"><table><tr><th>Ano</th><th>Lonxa</th><th>Especie</th><th>Mes</th>'
+                '<th>Cantidade (kg)</th></tr><tr><td>2025</td><td>Baiona</td><td>Lura</td><td>Xaneiro</td><td>1,00</td></tr></table>')
+    q = {'titel': 't', 'attribution': 'a', 'tage': 5, 'jahre': 1, 'lonxas': {'baiona': {'id': '1_1', 'name': 'Baiona'}},
+         'arten': {'sardina': {'ids': ['1_315'], 'namen': ['Sardiña']}, 'caballa': {'ids': ['1_308'], 'namen': ['Xarda', 'Xarda pintada']},
+                   'lura': {'ids': ['1_82'], 'namen': ['Lura']}}}
+    j = hole_pdg_lonxa(q, oeffnen)
+    assert j['tage']['20261103']['baiona'] == {'sardina': 1296.1, 'caballa': 5.2}, j['tage']
+    assert j['monate']['202501']['baiona'] == {'lura': 1.0} and seiten == ['abc', 'abc'], (j['monate'], seiten)
     # Zugang fehlt: nichts schreiben, Rückgabe 0. Still nachgestellt: ohne Ausgabe, ohne Zusammenfassung und ohne
     # Step-Output, sonst stünde im Protokoll des echten Laufs fälschlich "Zugang fehlt".
     stumm = (ENV_NAME, ENV_PW, 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY')

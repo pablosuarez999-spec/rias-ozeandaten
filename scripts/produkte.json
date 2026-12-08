@@ -69,6 +69,241 @@
       "sensor": "CODAR SeaSonde 5 MHz (Silleiro, Finisterre, Prior, Vilán)",
       "algorithmus": "Totalströmung aus Radialen, oberste 1 bis 2 m",
       "attribution": "Puertos del Estado, red de radares HF de Galicia"
+    },
+    "lonxa": {
+      "titel": "Erstverkäufe in den Lonjas der Rías Baixas je Tag, Art und Lonja (Notas de primeira venda)",
+      "quelle": "pdg_lonxa",
+      "tage": 120,
+      "jahre": 5,
+      "attribution": "Xunta de Galicia, Consellería do Mar, pescadegalicia.gal (Principais indicadores de vendas nas lonxas)",
+      "lonxas": {
+        "baiona": {
+          "id": "1_1",
+          "name": "Baiona",
+          "ria": "vigo",
+          "lat": 42.1215,
+          "lon": -8.844
+        },
+        "panxon": {
+          "id": "1_133",
+          "name": "Panxón",
+          "ria": "vigo",
+          "lat": 42.144,
+          "lon": -8.817
+        },
+        "canido": {
+          "id": "1_32",
+          "name": "Vigo (Canido)",
+          "ria": "vigo",
+          "lat": 42.1925,
+          "lon": -8.799
+        },
+        "vigo": {
+          "id": "1_113",
+          "name": "Vigo",
+          "ria": "vigo",
+          "lat": 42.238,
+          "lon": -8.725,
+          "hochsee": true
+        },
+        "redondela": {
+          "id": "1_31",
+          "name": "Redondela",
+          "ria": "vigo",
+          "lat": 42.284,
+          "lon": -8.611
+        },
+        "moana": {
+          "id": "1_104",
+          "name": "Moaña",
+          "ria": "vigo",
+          "lat": 42.279,
+          "lon": -8.739
+        },
+        "cangas": {
+          "id": "1_28",
+          "name": "Cangas",
+          "ria": "vigo",
+          "lat": 42.264,
+          "lon": -8.783
+        },
+        "aldan": {
+          "id": "1_27",
+          "name": "Aldán-Hío",
+          "ria": "vigo",
+          "lat": 42.283,
+          "lon": -8.823
+        },
+        "bueu": {
+          "id": "1_4",
+          "name": "Bueu",
+          "ria": "pontevedra",
+          "lat": 42.326,
+          "lon": -8.786
+        },
+        "marin": {
+          "id": "1_107",
+          "name": "Marín",
+          "ria": "pontevedra",
+          "lat": 42.394,
+          "lon": -8.703
+        },
+        "portonovo": {
+          "id": "1_21",
+          "name": "Portonovo",
+          "ria": "pontevedra",
+          "lat": 42.393,
+          "lon": -8.821
+        },
+        "sanxenxo": {
+          "id": "1_22",
+          "name": "Sanxenxo",
+          "ria": "pontevedra",
+          "lat": 42.399,
+          "lon": -8.806
+        },
+        "ogrove": {
+          "id": "1_20",
+          "name": "O Grove",
+          "ria": "arousa",
+          "lat": 42.495,
+          "lon": -8.865
+        },
+        "illa": {
+          "id": "1_19",
+          "name": "A Illa de Arousa",
+          "ria": "arousa",
+          "lat": 42.556,
+          "lon": -8.866
+        },
+        "cambados": {
+          "id": "1_9",
+          "name": "Cambados",
+          "ria": "arousa",
+          "lat": 42.515,
+          "lon": -8.815
+        },
+        "vilanova": {
+          "id": "1_18",
+          "name": "Vilanova",
+          "ria": "arousa",
+          "lat": 42.564,
+          "lon": -8.828
+        },
+        "vilaxoan": {
+          "id": "1_17",
+          "name": "Vilaxoán",
+          "ria": "arousa",
+          "lat": 42.587,
+          "lon": -8.802
+        },
+        "carril": {
+          "id": "1_16",
+          "name": "Carril",
+          "ria": "arousa",
+          "lat": 42.613,
+          "lon": -8.775
+        },
+        "ribeira": {
+          "id": "1_129",
+          "name": "Ribeira.",
+          "ria": "arousa",
+          "lat": 42.554,
+          "lon": -8.993,
+          "hochsee": true
+        },
+        "pobra": {
+          "id": "1_13",
+          "name": "Pobra do Caramiñal",
+          "ria": "arousa",
+          "lat": 42.604,
+          "lon": -8.935
+        },
+        "rianxo": {
+          "id": "1_15",
+          "name": "Rianxo",
+          "ria": "arousa",
+          "lat": 42.649,
+          "lon": -8.817
+        }
+      },
+      "arten": {
+        "sardina": {
+          "ids": [
+            "1_315"
+          ],
+          "namen": [
+            "Sardiña"
+          ],
+          "wiss": "Sardina pilchardus"
+        },
+        "jurel": {
+          "ids": [
+            "1_299"
+          ],
+          "namen": [
+            "Xurelo"
+          ],
+          "wiss": "Trachurus trachurus"
+        },
+        "caballa": {
+          "ids": [
+            "1_307",
+            "1_308"
+          ],
+          "namen": [
+            "Xarda",
+            "Xarda pintada"
+          ],
+          "wiss": "Scomber scombrus, S. colias"
+        },
+        "bocarte": {
+          "ids": [
+            "1_359"
+          ],
+          "namen": [
+            "Bocarte"
+          ],
+          "wiss": "Engraulis encrasicolus"
+        },
+        "lanzon": {
+          "ids": [
+            "1_871",
+            "1_872",
+            "1_406"
+          ],
+          "namen": [
+            "Bolo blanco",
+            "Bolo verde",
+            "Bolo vermello"
+          ],
+          "wiss": "Ammodytidae"
+        },
+        "lura": {
+          "ids": [
+            "1_82",
+            "1_78",
+            "1_86",
+            "1_77"
+          ],
+          "namen": [
+            "Lura",
+            "Lura colorada",
+            "Puntilla común",
+            "Puntilla pequena"
+          ],
+          "wiss": "Loligo vulgaris, L. forbesii, Alloteuthis"
+        },
+        "choco": {
+          "ids": [
+            "1_72"
+          ],
+          "namen": [
+            "Choco"
+          ],
+          "wiss": "Sepia officinalis"
+        }
+      }
     }
   }
 }
