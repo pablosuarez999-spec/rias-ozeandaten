@@ -67,5 +67,6 @@ auf Zellen von 2 x 2 Bildpunkten (etwa 2,3 km) gemittelt; OLCI 300 m NRT der let
 | `zellen.json` | je Wasserzelle: Region, Jahresgang (Mittel plus drei Harmonische von log10 Chl), Trend in % je Jahr mit Fehler |
 | `block_<by>_<bx>.i16.gz` | je 5 x 5 Zellen: [Zelle][L3 365 Tage, L4 365 Tage, L3 Monate, L4 Monate seit 1997-09] |
 | `ria.i16.gz` | [Region][L3 alle Tage, L4 alle Tage seit 1997-09-04] |
+| `regionen_tage.json` | Tagesmittel log10(Chl) aus L4 je Region ab 2016-01-01 (start, ende, regionen, werte[Tag][Region], null = kein Wert) |
 
 Werte log10(Chl mg/m³) x 1000 als Int16 little endian, -32768 = keine Messung (Wolke oder Land).

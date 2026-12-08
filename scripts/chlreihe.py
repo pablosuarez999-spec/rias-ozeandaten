@@ -276,6 +276,15 @@ def hotspots(l3, letzter, g, wasser, koeff_z, nmax=8, abstand_km=3.0):
     return out, info
 
 
+def regionen_tage(rl4, letzter, ab=dt.date(2016, 1, 1)):
+    """Tagesmittel log10(Chl) aus L4 (lückengefüllt) je Region ab 2016-01-01 bis zum letzten Tag mit Daten,
+    für das Köderfisch-Modell. werte[i][r] = Tag start + i, Region regionen[r]; null = kein Wert."""
+    i0 = tag(ab)
+    w = [[None if not np.isfinite(v) else round(float(v), 3) for v in rl4[i]] for i in range(i0, letzter + 1)]
+    return dict(start=ab.isoformat(), ende=datum(letzter).isoformat(), regionen=REGIONEN, wert='log10(Chl mg/m³), L4 lückengefüllt, Mittel aller Wasserzellen der Region',
+                quelle='Copernicus OCEANCOLOUR_ATL_BGC_L4_MY_009_118 bis my_ende, danach L4_NRT_009_116', werte=w)
+
+
 def i16(a):
     a = np.asarray(a, 'float64')
     q = np.where(np.isfinite(a), np.clip(np.round(np.nan_to_num(a) * 1000), -32767, 32767), FEHLT)
@@ -381,6 +390,8 @@ def lauf(ziel, archiv):
             schreibe_gz(os.path.join(ziel, f'block_{by}_{bx}.i16.gz'), np.stack(rows))
             bloecke.append(f'{by}_{bx}')
     schreibe_gz(os.path.join(ziel, 'ria.i16.gz'), np.concatenate([rl3.T, rl4.T], 1))
+    with open(os.path.join(ziel, 'regionen_tage.json'), 'w', encoding='utf-8') as f:
+        json.dump(regionen_tage(rl4, letzter), f, ensure_ascii=False, separators=(',', ':'))
     r3 = lambda v: None if not np.isfinite(v) else round(float(v), 3)
     zell = dict(zellen=[int(c) for c in wasser], region=reg,
                 koeff=[[r3(x) for x in kz[:, k]] for k in range(len(wasser))],
@@ -433,6 +444,8 @@ def selbsttest():
     assert hotspots(l3, 9, g, wz, kz0)[0] == []  # über 30 mg/m³: unplausibel
     hs2, info2 = hotspots(np.full((10, 100), np.nan, 'float32'), 9, g, wz, kz0)
     assert hs2 == [] and info2['ergebnis'] == 'wolken'
+    rt = regionen_tage(np.full((tag(dt.date(2016, 1, 3)) + 1, 5), 0.25, 'float32'), tag(dt.date(2016, 1, 3)))
+    assert rt['start'] == '2016-01-01' and rt['ende'] == '2016-01-03' and len(rt['werte']) == 3 and rt['werte'][0] == [0.25] * 5
     assert i16(np.array([np.nan, 1.234]))[0] == FEHLT
     assert region_von(42.5, -8.9) == 'Arousa' and region_von(42.5, -9.2) == 'Schelf' and region_von(42.24, -8.75) == 'Vigo'
     print('Selbsttest grün')
