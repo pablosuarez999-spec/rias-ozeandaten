@@ -124,16 +124,24 @@ def lies_json(pfad, ersatz=None):
 
 
 def resample_auf(a, g_von, g_nach, modus='nächster'):
-    """Raster a (Gitter g_von) auf g_nach bringen: Mittel (gröber) oder nächster Nachbar."""
-    la, lo = g_nach.lats(), g_nach.lons()
-    iy = np.clip(np.round((la - g_von.lat0) / g_von.dlat).astype(int), 0, g_von.nlat - 1)
-    ix = np.clip(np.round((lo - g_von.lon0) / g_von.dlon).astype(int), 0, g_von.nlon - 1)
+    """Raster a (Gitter g_von) auf g_nach bringen: Mittel aller Quellzellen je Zielzelle (gröber) oder nächster Nachbar."""
     if modus == 'nächster' or g_nach.dlat <= g_von.dlat:
+        la, lo = g_nach.lats(), g_nach.lons()
+        iy = np.clip(np.round((la - g_von.lat0) / g_von.dlat).astype(int), 0, g_von.nlat - 1)
+        ix = np.clip(np.round((lo - g_von.lon0) / g_von.dlon).astype(int), 0, g_von.nlon - 1)
         return a[np.ix_(iy, ix)]
-    fy, fx = int(round(g_nach.dlat / g_von.dlat)), int(round(g_nach.dlon / g_von.dlon))
-    b = a[:g_nach.nlat * fy, :g_nach.nlon * fx].reshape(g_nach.nlat, fy, g_nach.nlon, fx)
-    with np.errstate(invalid='ignore'):
-        return np.nanmean(b.astype('float32'), axis=(1, 3))
+    ty = np.floor((g_von.lats() - (g_nach.lat0 - g_nach.dlat / 2)) / g_nach.dlat).astype(int)
+    tx = np.floor((g_von.lons() - (g_nach.lon0 - g_nach.dlon / 2)) / g_nach.dlon).astype(int)
+    oky, okx = (ty >= 0) & (ty < g_nach.nlat), (tx >= 0) & (tx < g_nach.nlon)
+    sub = np.asarray(a, 'float64')[np.ix_(oky, okx)]
+    k = (ty[oky][:, None] * g_nach.nlon + tx[okx][None, :]).ravel()
+    v = sub.ravel()
+    f = np.isfinite(v)
+    n = g_nach.nlat * g_nach.nlon
+    s = np.bincount(k[f], weights=v[f], minlength=n)
+    c = np.bincount(k[f], minlength=n)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        return (s / c).reshape(g_nach.nlat, g_nach.nlon)
 
 
 # ---------------------------------------------------------------- Lesen aus Planetary Computer
@@ -399,9 +407,10 @@ def cmod5n(v, phi, theta):
 def cmod5n_invers(s0, phi, theta):
     """Wind (m/s) aus sigma0 (linear): Suche über 0,2 bis 35 m/s, kleinster Abstand in dB."""
     vs = np.arange(0.2, 35.01, 0.1)
-    s0 = np.asarray(s0, float).ravel()
-    phi = np.broadcast_to(phi, s0.shape).ravel()
-    th = np.broadcast_to(theta, s0.shape).ravel()
+    s0 = np.asarray(s0, float)
+    phi = np.broadcast_to(np.asarray(phi, float), s0.shape).ravel()
+    th = np.broadcast_to(np.asarray(theta, float), s0.shape).ravel()
+    s0 = s0.ravel()
     out = np.full(s0.shape, np.nan)
     ok = np.isfinite(s0) & (s0 > 0) & np.isfinite(phi) & np.isfinite(th)
     if ok.any():
@@ -717,7 +726,7 @@ def produkt_sar(ziel, wasser):
     d = os.path.join(ziel, 'sar')
     os.makedirs(d, exist_ok=True)
     meta = lies_json(os.path.join(d, 'meta.json'), {'szenen': []})
-    fertig = {s['id'] for s in meta['szenen']}
+    fertig = {s['id'] for s in meta['szenen']} | set(meta.get('ohne_wasser', []))
     items = stac_suche('sentinel-1-rtc', tage=int(os.environ.get('SAT_TAGE', 10)))
     items = [i for i in items if 'vv' in i.assets]
     items.sort(key=lambda i: i.properties['datetime'], reverse=True)
@@ -733,7 +742,8 @@ def produkt_sar(ziel, wasser):
                   f'SAR-Modell {s["vergleich_mittel"]} m/s')
         except Exception as e:
             melde(f'sar {it.id}: {type(e).__name__}: {str(e)[:160]}')
-            meta.setdefault('fehler', {})[it.id] = type(e).__name__
+            if 'kaum Wasser' in str(e):
+                meta['ohne_wasser'] = (meta.get('ohne_wasser', []) + [it.id])[-20:]
     meta['szenen'] = aufraeumen(d, meta['szenen'], lambda s: [s['wind']['datei'], s['wind']['richtung'], s['kanten']])
     meta.update(stand=iso(JETZT), sensor='Sentinel-1 C-SAR IW, RTC (Planetary Computer), VV, gelesen auf 40 m',
                 methode='Wind: CMOD5.N, Richtung aus dem Modell; Kanten: Dämpfung < -2,5 dB gegen 1-km-Umgebung bei 2 bis 12 m/s')
@@ -1206,6 +1216,11 @@ def selbsttest():
     x[:, 40:] = 15.5
     fe = fronten(x, g, np.ones_like(x, bool), low=0.06, high=0.12, sigma=1.0, min_km=4)
     assert fe and abs(fe[0]['geometry']['coordinates'][0][0] - (g.lon0 + 39.5 * g.dlon)) < 0.03, fe[:1]
+    ga, gb = Gitter(0.0002, 0.00025), Gitter(0.0006, 0.00075)
+    m = resample_auf(np.ones((ga.nlat, ga.nlon)), ga, gb, 'mittel')
+    assert m.shape == (gb.nlat, gb.nlon) and np.nanmin(m) == 1, m.shape
+    w = cmod5n_invers(np.full((3, 4), cmod5n(6.0, 10.0, 35.0)), np.full((3, 4), 10.0), np.full((3, 4), 35.0))
+    assert w.shape == (12,) and abs(w[5] - 6.0) < 0.15
     assert ria_von(42.24, -8.75) == 'Vigo' and ria_von(42.12, -8.85) == 'Baiona' and ria_von(42.38, -8.75) == 'Pontevedra'
     print('Selbsttest Satellit: grün')
     return 0
