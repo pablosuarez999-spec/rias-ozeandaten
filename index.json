@@ -1,0 +1,51 @@
+{
+ "stand": "2026-12-19T12:36Z",
+ "produkte": {
+  "ibi3d": {
+   "ok": true,
+   "stand": "2026-12-19T12:36Z",
+   "stunden": 127,
+   "tiefen": 23
+  },
+  "chl_cmems_olci300": {
+   "ok": true,
+   "stand": "2026-12-19T12:36Z",
+   "stunden": 29,
+   "tiefen": 1
+  },
+  "transp_multi1km": {
+   "ok": true,
+   "stand": "2026-12-19T12:37Z",
+   "stunden": 30,
+   "tiefen": 1
+  },
+  "tur_hr": {
+   "ok": true,
+   "stand": "2026-12-19T12:37Z",
+   "stunden": 29,
+   "tiefen": 1
+  },
+  "hfradar": {
+   "ok": true,
+   "stand": "2026-12-19T12:41Z",
+   "stunden": 58,
+   "tiefen": 1
+  },
+  "lonxa": {
+   "ok": true,
+   "stand": "2026-12-19T12:42Z",
+   "tage": 103,
+   "monate": 72
+  },
+  "gfw": {
+   "ok": false,
+   "zugang": "fehlt",
+   "secret": "GFW_TOKEN"
+  },
+  "vbd": {
+   "ok": false,
+   "zugang": "fehlt",
+   "secret": "EOG_USER/EOG_PASS"
+  }
+ }
+}
